@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -74,6 +76,8 @@ void writeJsonArray(std::ofstream& file,
 
 int main()
 {
+    const int scanIntervalSeconds = 30;
+
     const char* homePath = std::getenv("HOME");
 
     if (homePath == nullptr)
@@ -94,77 +98,92 @@ int main()
         ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"
     };
 
-    std::vector<std::string> audioFiles;
-    std::vector<std::string> videoFiles;
-    std::vector<std::string> imageFiles;
-
-    std::cout << "Scanning home directory: " << homePath << std::endl;
-
-    try
+    while (true)
     {
-        for (const auto& entry : fs::recursive_directory_iterator(
-                 homePath,
-                 fs::directory_options::skip_permission_denied))
+        std::vector<std::string> audioFiles;
+        std::vector<std::string> videoFiles;
+        std::vector<std::string> imageFiles;
+
+        std::cout << "Scanning home directory: " << homePath << std::endl;
+
+        try
         {
-            try
+            for (const auto& entry : fs::recursive_directory_iterator(
+                     homePath,
+                     fs::directory_options::skip_permission_denied))
             {
-                if (!entry.is_regular_file())
+                try
                 {
-                    continue;
-                }
+                    if (!entry.is_regular_file())
+                    {
+                        continue;
+                    }
 
-                std::string extension = toLower(entry.path().extension().string());
-                std::string relativePath = fs::relative(entry.path(), homePath).string();
+                    std::string extension =
+                        toLower(entry.path().extension().string());
 
-                if (hasExtension(extension, audioExtensions))
-                {
-                    audioFiles.push_back(relativePath);
+                    std::string relativePath =
+                        fs::relative(entry.path(), homePath).string();
+
+                    if (hasExtension(extension, audioExtensions))
+                    {
+                        audioFiles.push_back(relativePath);
+                    }
+                    else if (hasExtension(extension, videoExtensions))
+                    {
+                        videoFiles.push_back(relativePath);
+                    }
+                    else if (hasExtension(extension, imageExtensions))
+                    {
+                        imageFiles.push_back(relativePath);
+                    }
                 }
-                else if (hasExtension(extension, videoExtensions))
+                catch (const fs::filesystem_error& error)
                 {
-                    videoFiles.push_back(relativePath);
+                    std::cerr << "Skip file error: "
+                              << error.what() << std::endl;
                 }
-                else if (hasExtension(extension, imageExtensions))
-                {
-                    imageFiles.push_back(relativePath);
-                }
-            }
-            catch (const fs::filesystem_error& error)
-            {
-                std::cerr << "Skip file error: " << error.what() << std::endl;
             }
         }
+        catch (const fs::filesystem_error& error)
+        {
+            std::cerr << "Directory scan error: "
+                      << error.what() << std::endl;
+        }
+
+        fs::path outputPath = fs::path(homePath) / ".media_files";
+
+        std::ofstream outputFile(outputPath);
+
+        if (!outputFile.is_open())
+        {
+            std::cerr << "Error: cannot open output file: "
+                      << outputPath << std::endl;
+            return 1;
+        }
+
+        outputFile << "{\n";
+        writeJsonArray(outputFile, "audio", audioFiles, true);
+        writeJsonArray(outputFile, "video", videoFiles, true);
+        writeJsonArray(outputFile, "images", imageFiles, false);
+        outputFile << "}\n";
+
+        outputFile.close();
+
+        std::cout << "Scan completed." << std::endl;
+        std::cout << "Audio files: " << audioFiles.size() << std::endl;
+        std::cout << "Video files: " << videoFiles.size() << std::endl;
+        std::cout << "Image files: " << imageFiles.size() << std::endl;
+        std::cout << "Result saved to: " << outputPath << std::endl;
+
+        std::cout << "Waiting "
+                  << scanIntervalSeconds
+                  << " seconds before next scan..."
+                  << std::endl;
+
+        std::this_thread::sleep_for(
+            std::chrono::seconds(scanIntervalSeconds));
     }
-    catch (const fs::filesystem_error& error)
-    {
-        std::cerr << "Directory scan error: " << error.what() << std::endl;
-        return 1;
-    }
-
-    fs::path outputPath = fs::path(homePath) / ".media_files";
-
-    std::ofstream outputFile(outputPath);
-
-    if (!outputFile.is_open())
-    {
-        std::cerr << "Error: cannot open output file: "
-                  << outputPath << std::endl;
-        return 1;
-    }
-
-    outputFile << "{\n";
-    writeJsonArray(outputFile, "audio", audioFiles, true);
-    writeJsonArray(outputFile, "video", videoFiles, true);
-    writeJsonArray(outputFile, "images", imageFiles, false);
-    outputFile << "}\n";
-
-    outputFile.close();
-
-    std::cout << "Scan completed." << std::endl;
-    std::cout << "Audio files: " << audioFiles.size() << std::endl;
-    std::cout << "Video files: " << videoFiles.size() << std::endl;
-    std::cout << "Image files: " << imageFiles.size() << std::endl;
-    std::cout << "Result saved to: " << outputPath << std::endl;
 
     return 0;
 }
