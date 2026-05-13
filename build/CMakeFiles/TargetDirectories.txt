@@ -1,0 +1,3 @@
+/home/elliot/media-scanner/build/CMakeFiles/media_scanner.dir
+/home/elliot/media-scanner/build/CMakeFiles/edit_cache.dir
+/home/elliot/media-scanner/build/CMakeFiles/rebuild_cache.dir
